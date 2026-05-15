@@ -1,0 +1,21 @@
+{
+  "id": "monday",
+  "activation": {
+    "onStartup": false
+  },
+  "channels": ["monday"],
+  "channelEnvVars": {
+    "monday": [
+      "MONDAY_API_TOKEN",
+      "MONDAY_IDENTITY_MODE",
+      "MONDAY_USER_ID",
+      "MONDAY_BOT_USER_ID",
+      "MONDAY_WEBHOOK_PATH"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

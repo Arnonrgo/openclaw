@@ -1,0 +1,37 @@
+{
+  "name": "@openclaw/monday",
+  "version": "2026.5.12",
+  "description": "monday.com channel plugin for OpenClaw — agent receives mentions/notifications and acts via mcli",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openclaw/openclaw"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "setupEntry": "./setup-entry.ts",
+    "channel": {
+      "id": "monday",
+      "label": "monday.com",
+      "selectionLabel": "monday.com (Webhooks + mcli)",
+      "docsPath": "/channels/monday",
+      "docsLabel": "monday",
+      "blurb": "Receive monday.com mentions and notifications as agent turns; act on monday.com items via the mcli CLI. Supports two identity modes: agent acts as you (user mode) or agent has its own bot user (bot mode).",
+      "order": 95
+    },
+    "compat": {
+      "pluginApi": ">=2026.5.12"
+    },
+    "build": {
+      "openclawVersion": "2026.5.12"
+    }
+  }
+}
