@@ -1,14 +1,14 @@
 /**
  * Inbound turn dispatch: takes a recognized monday webhook event and runs an
- * agent turn via the OC plugin runtime.
- *
- * v0 reply delivery is a no-op (logs only); actually posting back to monday
- * via mcli `mutation run` arrives in a follow-up.
+ * agent turn via the OC plugin runtime, then posts the agent's reply back to
+ * the originating monday item via mcli.
  */
 
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 
 import type { ResolvedMondayAccount } from "./accounts.js";
+import type { McliSpawn } from "./mcli-runner.js";
+import { postMondayItemUpdate } from "./post-update.js";
 import { getMondayRuntime } from "./runtime.js";
 import { buildMondayInboundSessionKey } from "./session-key.js";
 import type { MondayWebhookEvent } from "./webhook-handler.js";
@@ -58,6 +58,8 @@ export async function dispatchMondayInboundTurn(params: {
   account: ResolvedMondayAccount;
   event: MondayWebhookEvent;
   log?: MondayChannelLog;
+  /** Test seam — passed through to the mcli runner so post-update can be mocked. */
+  mcliSpawn?: McliSpawn;
 }): Promise<{ ok: true } | { ok: false; reason: "missing-item-id" | "missing-text-body" }> {
   const itemId = stringifyId(params.event.itemId) ?? stringifyId(params.event.pulseId);
   if (!itemId) {
@@ -151,14 +153,32 @@ export async function dispatchMondayInboundTurn(params: {
             durable: () => ({
               to: `monday:item:${itemId}`,
             }),
-            // v0: log-only stub. Real reply delivery posts an update back to
-            // the originating item via mcli mutation run; arrives next iter.
             deliver: async (payload) => {
               const replyText = payload.text ?? payload.body ?? "";
-              params.log?.info?.(
-                `monday: would post reply to item ${itemId} (${replyText.length} chars)`,
-              );
-              return { visibleReplySent: false };
+              if (!replyText.trim()) {
+                params.log?.info?.(
+                  `monday: skipping reply for item ${itemId} — empty body`,
+                );
+                return { visibleReplySent: false };
+              }
+              try {
+                const posted = await postMondayItemUpdate({
+                  itemId,
+                  body: replyText,
+                  apiToken: params.account.config.apiToken,
+                  mcliPath: params.account.config.mcliPath,
+                  spawnFn: params.mcliSpawn,
+                });
+                params.log?.info?.(
+                  `monday: posted reply update=${posted.updateId} to item ${itemId} (${replyText.length} chars)`,
+                );
+                return { visibleReplySent: true };
+              } catch (err) {
+                params.log?.error?.(
+                  `monday: post-update failed for item ${itemId}: ${err instanceof Error ? err.message : String(err)}`,
+                );
+                return { visibleReplySent: false };
+              }
             },
           },
           dispatcherOptions: {

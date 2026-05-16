@@ -143,4 +143,88 @@ describe("dispatchMondayInboundTurn", () => {
     expect(result.ok).toBe(true);
     expect(rt.run).toHaveBeenCalledTimes(1);
   });
+
+  it("delivery.deliver shells out to mcli item post-update with the agent reply", async () => {
+    const { EventEmitter } = await import("node:events");
+    const { Writable } = await import("node:stream");
+
+    type FakeChild = InstanceType<typeof EventEmitter> & {
+      stdout: InstanceType<typeof EventEmitter>;
+      stderr: InstanceType<typeof EventEmitter>;
+      stdin: InstanceType<typeof Writable>;
+      kill: () => boolean;
+      killed: boolean;
+    };
+
+    function makeFakeChild(): FakeChild {
+      const child = new EventEmitter() as FakeChild;
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      const sink: Buffer[] = [];
+      child.stdin = new Writable({
+        write(chunk, _enc, cb) {
+          sink.push(Buffer.from(chunk));
+          cb();
+        },
+      }) as InstanceType<typeof Writable>;
+      (child.stdin as unknown as { __captured: Buffer[] }).__captured = sink;
+      child.killed = false;
+      child.kill = () => {
+        child.killed = true;
+        return true;
+      };
+      return child;
+    }
+
+    const child = makeFakeChild();
+    let capturedArgs: readonly string[] = [];
+
+    // Wire the rt mock so calling adapter.resolveTurn() returns a usable handle
+    // whose `delivery.deliver` is the real one we just installed.
+    let capturedHandle: any;
+    rt.run.mockImplementation(async (callArg: any) => {
+      const handle = callArg.adapter.resolveTurn({
+        rawText: "irrelevant",
+        timestamp: 1,
+        textForAgent: "irrelevant",
+        textForCommands: "irrelevant",
+      });
+      capturedHandle = handle;
+    });
+
+    await dispatchMondayInboundTurn({
+      account: makeAccount(),
+      event: {
+        type: "create_update",
+        boardId: 1,
+        itemId: 42,
+        userId: 12345,
+        textBody: "@[me](user:12345) please look",
+      },
+      mcliSpawn: ((_bin, args, _opts) => {
+        capturedArgs = args;
+        return child;
+      }) as never,
+    });
+
+    setImmediate(() => {
+      child.stdout.emit("data", Buffer.from('{"id":"u-1","body":"<p>x</p>"}'));
+      child.emit("close", 0);
+    });
+
+    const result = await capturedHandle.delivery.deliver({ text: "Got it, looking now" });
+    expect(result.visibleReplySent).toBe(true);
+    expect(capturedArgs).toEqual([
+      "--json",
+      "item",
+      "post-update",
+      "42",
+      "--body",
+      "-",
+    ]);
+    const piped = Buffer.concat(
+      (child.stdin as unknown as { __captured: Buffer[] }).__captured,
+    ).toString("utf8");
+    expect(piped).toBe("Got it, looking now");
+  });
 });
