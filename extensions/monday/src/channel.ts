@@ -7,6 +7,7 @@ import { waitUntilAbort } from "openclaw/plugin-sdk/channel-lifecycle";
 import { registerPluginHttpRoute } from "openclaw/plugin-sdk/webhook-ingress";
 
 import { resolveAccount, type ResolvedMondayAccount } from "./accounts.js";
+import { dispatchMondayInboundTurn } from "./inbound-turn.js";
 import { classifyEvent } from "./mention-detection.js";
 import {
   createMondayWebhookHandler,
@@ -55,7 +56,18 @@ export function buildInboundDelivery(params: {
     log?.info?.(
       `monday: matched event type=${event.type ?? "?"} reason=${decision.reason} account=${account.accountId} board=${event.boardId ?? "?"} item=${event.itemId ?? event.pulseId ?? "?"}`,
     );
-    // TODO: dispatch agent turn via rt.channel.turn.run (next Phase-2 step)
+    try {
+      const dispatched = await dispatchMondayInboundTurn({ account, event, log });
+      if (!dispatched.ok) {
+        log?.warn?.(
+          `monday: skipped agent turn — ${dispatched.reason} (account=${account.accountId})`,
+        );
+      }
+    } catch (err) {
+      log?.error?.(
+        `monday: agent turn dispatch failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   };
 }
 

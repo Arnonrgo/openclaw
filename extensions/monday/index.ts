@@ -9,4 +9,8 @@ export default defineBundledChannelEntry({
     specifier: "./channel-plugin-api.js",
     exportName: "mondayPlugin",
   },
+  runtime: {
+    specifier: "./api.js",
+    exportName: "setMondayRuntime",
+  },
 });
