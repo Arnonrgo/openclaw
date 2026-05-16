@@ -18,6 +18,11 @@ import {
   createMondayWebhookHandler,
   type MondayInboundDelivery,
 } from "./webhook-handler.js";
+import {
+  deregisterMondayWebhooks,
+  registerMondayWebhooks,
+  type RegisteredMondayWebhook,
+} from "./webhook-registration.js";
 
 const CHANNEL_ID = "monday";
 
@@ -155,9 +160,36 @@ export const mondayPlugin: ChannelPlugin<MondayAccount> = createChatChannelPlugi
       `monday: registered webhook at ${path} (account=${accountId}, mode=${resolution.account.config.identityMode})`,
     );
 
+    let registrations: RegisteredMondayWebhook[] = [];
+    if (resolution.account.config.autoRegisterWebhooks) {
+      try {
+        registrations = await registerMondayWebhooks({
+          account: resolution.account,
+          log,
+          signal: abortSignal,
+        });
+        log?.info?.(
+          `monday: webhook auto-registration complete (account=${accountId}, registered=${registrations.length})`,
+        );
+      } catch (err) {
+        log?.error?.(
+          `monday: webhook auto-registration failed (account=${accountId}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
     return waitUntilAbort(abortSignal, () => {
       log?.info?.(`monday: stopping channel for account=${accountId}`);
       unregister();
+      if (registrations.length > 0) {
+        // Best-effort: deregister our owned webhooks. Don't await — we're in
+        // shutdown and the lifecycle hook is sync. Errors are logged inside.
+        void deregisterMondayWebhooks({
+          account: resolution.account,
+          registrations,
+          log,
+        });
+      }
     });
   },
 

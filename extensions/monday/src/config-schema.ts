@@ -17,6 +17,21 @@ const McliPathField = z
     "Path to the mcli binary used for outbound monday operations (e.g. posting agent replies). Defaults to looking up 'mcli' on PATH.",
   );
 
+const WebhookUrlField = z
+  .string()
+  .url()
+  .optional()
+  .describe(
+    "Full public HTTPS URL where monday should POST webhook events. Typically https://<oc-host>/plugin/monday/<accountId>/webhook. Required when autoRegisterWebhooks is enabled.",
+  );
+
+const AutoRegisterWebhooksField = z
+  .boolean()
+  .optional()
+  .describe(
+    "When true, the channel registers webhooks with monday on startup (and deregisters on shutdown) for every board in the boards allowlist. Requires both webhookUrl and a non-empty boards list.",
+  );
+
 const UserModeConfig = z.object({
   identityMode: z.literal("user").describe(
     "The agent acts on behalf of a real monday.com user. Mentions/assignments of this user trigger agent turns. Outbound actions appear as this user.",
@@ -27,6 +42,8 @@ const UserModeConfig = z.object({
   ),
   boards: BoardsAllowlistField,
   mcliPath: McliPathField,
+  webhookUrl: WebhookUrlField,
+  autoRegisterWebhooks: AutoRegisterWebhooksField,
 });
 
 const BotModeConfig = z.object({
@@ -39,13 +56,33 @@ const BotModeConfig = z.object({
   ),
   boards: BoardsAllowlistField,
   mcliPath: McliPathField,
+  webhookUrl: WebhookUrlField,
+  autoRegisterWebhooks: AutoRegisterWebhooksField,
 });
 
 export const MondayChannelConfigSchema = z
   .discriminatedUnion("identityMode", [UserModeConfig, BotModeConfig])
   .describe(
     "monday.com channel config. Two identity modes: 'user' (agent acts as you) or 'bot' (agent is a separate monday user).",
-  );
+  )
+  .superRefine((cfg, ctx) => {
+    if (!cfg.autoRegisterWebhooks) return;
+    if (!cfg.webhookUrl) {
+      ctx.addIssue({
+        code: "custom",
+        message: "autoRegisterWebhooks=true requires webhookUrl",
+        path: ["webhookUrl"],
+      });
+    }
+    if (!cfg.boards || cfg.boards.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "autoRegisterWebhooks=true requires a non-empty boards allowlist (we won't blanket-register on every board the user can see)",
+        path: ["boards"],
+      });
+    }
+  });
 
 export type MondayChannelConfig = z.infer<typeof MondayChannelConfigSchema>;
 export type MondayUserModeConfig = z.infer<typeof UserModeConfig>;

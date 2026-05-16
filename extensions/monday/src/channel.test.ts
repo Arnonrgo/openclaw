@@ -67,6 +67,42 @@ describe("MondayChannelConfigSchema", () => {
       }),
     ).toThrow();
   });
+
+  it("rejects autoRegisterWebhooks=true without webhookUrl", () => {
+    expect(() =>
+      MondayChannelConfigSchema.parse({
+        identityMode: "user",
+        apiToken: "tok",
+        userId: "12345",
+        autoRegisterWebhooks: true,
+        boards: [1],
+      }),
+    ).toThrow(/webhookUrl/);
+  });
+
+  it("rejects autoRegisterWebhooks=true without a boards allowlist", () => {
+    expect(() =>
+      MondayChannelConfigSchema.parse({
+        identityMode: "user",
+        apiToken: "tok",
+        userId: "12345",
+        autoRegisterWebhooks: true,
+        webhookUrl: "https://oc.example.com/plugin/monday/default/webhook",
+      }),
+    ).toThrow(/boards/);
+  });
+
+  it("accepts a fully configured auto-register payload", () => {
+    const parsed = MondayChannelConfigSchema.parse({
+      identityMode: "user",
+      apiToken: "tok",
+      userId: "12345",
+      autoRegisterWebhooks: true,
+      webhookUrl: "https://oc.example.com/plugin/monday/default/webhook",
+      boards: [42],
+    });
+    expect(parsed.autoRegisterWebhooks).toBe(true);
+  });
 });
 
 describe("buildInboundDelivery", () => {
