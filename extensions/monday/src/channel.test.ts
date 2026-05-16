@@ -70,14 +70,15 @@ describe("MondayChannelConfigSchema", () => {
 });
 
 describe("buildInboundDelivery", () => {
-  function makeAccount(): ResolvedMondayAccount {
+  function makeAccount(overrides: Partial<ResolvedMondayAccount["config"]> = {}): ResolvedMondayAccount {
     return {
       accountId: "default",
       config: {
         identityMode: "user",
         apiToken: "tok",
         userId: "12345",
-      },
+        ...overrides,
+      } as ResolvedMondayAccount["config"],
     };
   }
 
@@ -141,5 +142,65 @@ describe("buildInboundDelivery", () => {
       raw: { event: {} },
     });
     expect(lines.some((l) => l.includes("reason=subscribe"))).toBe(true);
+  });
+
+  it("drops events from boards not in the allowlist", async () => {
+    const lines: string[] = [];
+    const deliver = buildInboundDelivery({
+      account: makeAccount({ boards: [777] }),
+      log: { info: (m) => lines.push(m) },
+    });
+    await deliver({
+      event: {
+        type: "create_update",
+        boardId: 1,
+        itemId: 42,
+        textBody: "hey @[me](user:12345)",
+      },
+      raw: { event: {} },
+    });
+    expect(lines.some((l) => l.includes("reason=board-not-allowlisted"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("monday: matched"))).toBe(false);
+  });
+
+  it("admits events from boards present in the allowlist", async () => {
+    const lines: string[] = [];
+    const deliver = buildInboundDelivery({
+      account: makeAccount({ boards: [1, 2] }),
+      log: { info: (m) => lines.push(m) },
+    });
+    // Deliberately swallow the dispatch path to keep this an allowlist-only test.
+    await deliver({
+      event: {
+        type: "create_update",
+        boardId: 1,
+        itemId: 42,
+        textBody: "hey @[me](user:12345)",
+      },
+      raw: { event: {} },
+    }).catch(() => undefined);
+    expect(lines.some((l) => l.startsWith("monday: matched"))).toBe(true);
+    expect(lines.some((l) => l.includes("board-not-allowlisted"))).toBe(false);
+  });
+
+  it("drops duplicate events seen within the dedupe window", async () => {
+    const lines: string[] = [];
+    const dedupe = (await import("./dedupe.js")).createInboundDedupeStore();
+    const deliver = buildInboundDelivery({
+      account: makeAccount(),
+      log: { info: (m) => lines.push(m) },
+      dedupe,
+    });
+    const event = {
+      type: "create_update",
+      boardId: 1,
+      itemId: 42,
+      userId: 12345,
+      textBody: "hey @[me](user:12345)",
+    };
+    await deliver({ event, raw: { event: {} } }).catch(() => undefined);
+    await deliver({ event, raw: { event: {} } }).catch(() => undefined);
+    expect(lines.filter((l) => l.startsWith("monday: matched")).length).toBe(1);
+    expect(lines.some((l) => l.includes("reason=duplicate"))).toBe(true);
   });
 });

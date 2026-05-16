@@ -7,6 +7,11 @@ import { waitUntilAbort } from "openclaw/plugin-sdk/channel-lifecycle";
 import { registerPluginHttpRoute } from "openclaw/plugin-sdk/webhook-ingress";
 
 import { resolveAccount, type ResolvedMondayAccount } from "./accounts.js";
+import {
+  buildMondayEventKey,
+  createInboundDedupeStore,
+  type DedupeStore,
+} from "./dedupe.js";
 import { dispatchMondayInboundTurn } from "./inbound-turn.js";
 import { classifyEvent } from "./mention-detection.js";
 import {
@@ -35,16 +40,31 @@ function buildWebhookPath(accountId: string): string {
   return `/plugin/monday/${accountId}/webhook`;
 }
 
+function isBoardAllowlisted(
+  event: { boardId?: number | string },
+  allowlist: readonly number[] | undefined,
+): boolean {
+  if (!allowlist || allowlist.length === 0) return true;
+  const boardId = typeof event.boardId === "number"
+    ? event.boardId
+    : typeof event.boardId === "string"
+      ? Number(event.boardId)
+      : undefined;
+  if (boardId === undefined || !Number.isFinite(boardId)) return false;
+  return allowlist.includes(boardId);
+}
+
 /**
  * Build the deliver callback the webhook handler invokes for each accepted
- * event. Filters via classifyEvent — for v0 we log the decision; agent turn
- * dispatch (rt.channel.turn.run) lands in the next iteration.
+ * event. Pre-dispatch filters in order: classify → board allowlist → dedupe.
  */
 export function buildInboundDelivery(params: {
   account: ResolvedMondayAccount;
   log?: MondayGatewayLog;
+  dedupe?: DedupeStore;
 }): MondayInboundDelivery {
-  const { account, log } = params;
+  const { account, log, dedupe } = params;
+  const allowlist = account.config.boards;
   return async ({ event, raw: _raw }) => {
     const decision = classifyEvent(event, account.config);
     if (!decision.match) {
@@ -52,6 +72,21 @@ export function buildInboundDelivery(params: {
         `monday: drop event type=${event.type ?? "?"} reason=${decision.reason} account=${account.accountId}`,
       );
       return;
+    }
+    if (!isBoardAllowlisted(event, allowlist)) {
+      log?.info?.(
+        `monday: drop event type=${event.type ?? "?"} reason=board-not-allowlisted account=${account.accountId} board=${event.boardId ?? "?"}`,
+      );
+      return;
+    }
+    if (dedupe) {
+      const key = buildMondayEventKey({ accountId: account.accountId, event });
+      if (!dedupe.recordIfNew(key)) {
+        log?.info?.(
+          `monday: drop event type=${event.type ?? "?"} reason=duplicate account=${account.accountId} item=${event.itemId ?? event.pulseId ?? "?"}`,
+        );
+        return;
+      }
     }
     log?.info?.(
       `monday: matched event type=${event.type ?? "?"} reason=${decision.reason} account=${account.accountId} board=${event.boardId ?? "?"} item=${event.itemId ?? event.pulseId ?? "?"}`,
@@ -99,7 +134,12 @@ export const mondayPlugin: ChannelPlugin<MondayAccount> = createChatChannelPlugi
     }
 
     const path = buildWebhookPath(accountId);
-    const deliver = buildInboundDelivery({ account: resolution.account, log });
+    const dedupe = createInboundDedupeStore();
+    const deliver = buildInboundDelivery({
+      account: resolution.account,
+      log,
+      dedupe,
+    });
     const handler = createMondayWebhookHandler({ deliver, log });
 
     const unregister = registerPluginHttpRoute({

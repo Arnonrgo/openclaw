@@ -2,6 +2,13 @@ import { z } from "zod";
 
 const ApiTokenField = z.string().min(1).describe("monday.com API v2 token used for both reads and writes.");
 
+const BoardsAllowlistField = z
+  .array(z.number().int().positive())
+  .optional()
+  .describe(
+    "Optional per-board allowlist. When set, events from boards not in the list are 200-OK'd but produce no agent turn. When omitted, all boards are accepted.",
+  );
+
 const UserModeConfig = z.object({
   identityMode: z.literal("user").describe(
     "The agent acts on behalf of a real monday.com user. Mentions/assignments of this user trigger agent turns. Outbound actions appear as this user.",
@@ -10,6 +17,7 @@ const UserModeConfig = z.object({
   userId: z.string().min(1).describe(
     "monday.com user ID that the API token belongs to. Channel listens for mentions/assignments of this user.",
   ),
+  boards: BoardsAllowlistField,
 });
 
 const BotModeConfig = z.object({
@@ -20,6 +28,7 @@ const BotModeConfig = z.object({
   botUserId: z.string().min(1).describe(
     "monday.com user ID of the dedicated bot account. Channel listens for mentions/assignments of this user.",
   ),
+  boards: BoardsAllowlistField,
 });
 
 export const MondayChannelConfigSchema = z
