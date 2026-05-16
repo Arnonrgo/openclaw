@@ -137,6 +137,69 @@ describe("createMondayWebhookHandler", () => {
     expect(res._status).toBe(400);
   });
 
+  describe("pathSecret gate", () => {
+    const SECRET = "0123456789abcdef0123456789abcdef";
+
+    it("401s when secret is configured but request has no ?s", async () => {
+      const handler = createMondayWebhookHandler({ pathSecret: SECRET });
+      const req = makeReq("POST", JSON.stringify({ challenge: "x" }), {
+        url: "/plugin/monday/default/webhook",
+      });
+      const res = makeRes();
+      await handler(req, res);
+      await settleNextTick();
+      expect(res._status).toBe(401);
+    });
+
+    it("401s when ?s mismatches", async () => {
+      const handler = createMondayWebhookHandler({ pathSecret: SECRET });
+      const req = makeReq("POST", JSON.stringify({ challenge: "x" }), {
+        url: "/plugin/monday/default/webhook?s=wrong",
+      });
+      const res = makeRes();
+      await handler(req, res);
+      await settleNextTick();
+      expect(res._status).toBe(401);
+    });
+
+    it("admits requests when ?s matches and runs the challenge handshake", async () => {
+      const handler = createMondayWebhookHandler({ pathSecret: SECRET });
+      const req = makeReq("POST", JSON.stringify({ challenge: "tok-9" }), {
+        url: `/plugin/monday/default/webhook?s=${SECRET}`,
+      });
+      const res = makeRes();
+      await handler(req, res);
+      await settleNextTick();
+      expect(res._status).toBe(200);
+      expect(JSON.parse(res._body)).toEqual({ challenge: "tok-9" });
+    });
+
+    it("delivers events when ?s matches", async () => {
+      const deliver = vi.fn().mockResolvedValue(undefined);
+      const handler = createMondayWebhookHandler({ pathSecret: SECRET, deliver });
+      const event = { type: "create_update", boardId: 1, itemId: 2 };
+      const req = makeReq("POST", JSON.stringify({ event }), {
+        url: `/plugin/monday/default/webhook?s=${SECRET}`,
+      });
+      const res = makeRes();
+      await handler(req, res);
+      await settleNextTick();
+      expect(res._status).toBe(200);
+      expect(deliver).toHaveBeenCalledTimes(1);
+    });
+
+    it("admits all requests when no secret is configured (back-compat)", async () => {
+      const handler = createMondayWebhookHandler();
+      const req = makeReq("POST", JSON.stringify({ challenge: "tok" }), {
+        url: "/plugin/monday/default/webhook",
+      });
+      const res = makeRes();
+      await handler(req, res);
+      await settleNextTick();
+      expect(res._status).toBe(200);
+    });
+  });
+
   it("logs but does not 5xx when deliver throws", async () => {
     const errors: string[] = [];
     const deliver = vi.fn().mockRejectedValue(new Error("downstream-blew-up"));

@@ -145,7 +145,8 @@ export const mondayPlugin: ChannelPlugin<MondayAccount> = createChatChannelPlugi
       log,
       dedupe,
     });
-    const handler = createMondayWebhookHandler({ deliver, log });
+    const pathSecret = resolution.account.config.webhookPathSecret;
+    const handler = createMondayWebhookHandler({ deliver, log, pathSecret });
 
     const unregister = registerPluginHttpRoute({
       path,
@@ -157,8 +158,16 @@ export const mondayPlugin: ChannelPlugin<MondayAccount> = createChatChannelPlugi
     });
 
     log?.info?.(
-      `monday: registered webhook at ${path} (account=${accountId}, mode=${resolution.account.config.identityMode})`,
+      `monday: registered webhook at ${path} (account=${accountId}, mode=${resolution.account.config.identityMode}, pathSecret=${pathSecret ? "set" : "unset"})`,
     );
+    if (!pathSecret) {
+      // Monday does not sign personal-token webhook payloads. Without a
+      // path-secret the only thing standing between an attacker and a forged
+      // event is URL guessability. See webhook-handler.ts header comment.
+      log?.warn?.(
+        `monday: account=${accountId} has no webhookPathSecret configured — webhook events are unauthenticated. Set channels.monday.webhookPathSecret (>=16 chars) and include ?s=<secret> in webhookUrl.`,
+      );
+    }
 
     let registrations: RegisteredMondayWebhook[] = [];
     if (resolution.account.config.autoRegisterWebhooks) {

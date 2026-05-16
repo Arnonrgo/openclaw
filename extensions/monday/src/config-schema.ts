@@ -32,6 +32,19 @@ const AutoRegisterWebhooksField = z
     "When true, the channel registers webhooks with monday on startup (and deregisters on shutdown) for every board in the boards allowlist. Requires both webhookUrl and a non-empty boards list.",
   );
 
+// Per-request authenticity defense for webhook events. Monday does NOT sign
+// payloads for webhooks created with personal API tokens (no HMAC, no JWT —
+// only integration-app OAuth-token webhooks get a JWT). Path/query secrecy is
+// the workaround Monday's own ecosystem recommends. See TODO.md — re-check
+// Monday's docs periodically; if/when they add HMAC for personal tokens, switch.
+const WebhookPathSecretField = z
+  .string()
+  .min(16)
+  .optional()
+  .describe(
+    "Optional shared secret appended to the webhook URL as ?s=<secret>. The handler 401s requests missing/mismatched secret. Recommended because monday does not sign personal-token webhooks. Generate with `openssl rand -hex 32`.",
+  );
+
 const UserModeConfig = z.object({
   identityMode: z.literal("user").describe(
     "The agent acts on behalf of a real monday.com user. Mentions/assignments of this user trigger agent turns. Outbound actions appear as this user.",
@@ -44,6 +57,7 @@ const UserModeConfig = z.object({
   mcliPath: McliPathField,
   webhookUrl: WebhookUrlField,
   autoRegisterWebhooks: AutoRegisterWebhooksField,
+  webhookPathSecret: WebhookPathSecretField,
 });
 
 const BotModeConfig = z.object({
@@ -58,6 +72,7 @@ const BotModeConfig = z.object({
   mcliPath: McliPathField,
   webhookUrl: WebhookUrlField,
   autoRegisterWebhooks: AutoRegisterWebhooksField,
+  webhookPathSecret: WebhookPathSecretField,
 });
 
 export const MondayChannelConfigSchema = z
